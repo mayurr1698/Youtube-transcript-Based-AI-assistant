@@ -1,5 +1,5 @@
 
-const API_URL = "http://127.0.0.1:8000";
+const API_URL = "https://youtube-transcript-assitant.onrender.com";
 
 const loadButton = document.getElementById("loadVideo");
 const sendButton = document.getElementById("sendQuestion");
@@ -14,10 +14,6 @@ const questionInput = document.getElementById("question");
 
 let activeVideoId = null;
 
-
-// ------------------------------
-// Utility functions
-// ------------------------------
 
 function setStatus(message, type = "") {
     statusElement.textContent = message;
@@ -63,10 +59,97 @@ function getVideoDetails(url) {
     };
 }
 
+async function getCaptionTrackUrl(tabId) {
 
-// ------------------------------
-// Chat UI
-// ------------------------------
+    const results = await chrome.scripting.executeScript({
+        target: {
+            tabId: tabId
+        },
+        world: "MAIN",
+        func: () => {
+
+            const player =
+                window.ytInitialPlayerResponse;
+
+            const tracks =
+                player?.captions
+                    ?.playerCaptionsTracklistRenderer
+                    ?.captionTracks || [];
+
+            if (!tracks.length) {
+                return null;
+            }
+
+            // Prefer English, then Hindi, then first available track
+            const selected =
+                tracks.find(track =>
+                    track.languageCode === "en"
+                ) ||
+                tracks.find(track =>
+                    track.languageCode === "hi"
+                ) ||
+                tracks[0];
+
+            return selected.baseUrl;
+        }
+    });
+
+    return results?.[0]?.result || null;
+}
+
+
+async function extractTranscript(tabId) {
+
+    const captionUrl = await getCaptionTrackUrl(tabId);
+
+    if (!captionUrl) {
+        throw new Error(
+            "No accessible captions found. Refresh the YouTube video and try again."
+        );
+    }
+
+    const url = new URL(captionUrl);
+
+    url.searchParams.set("fmt", "json3");
+
+    const response = await fetch(url.toString());
+
+    if (!response.ok) {
+        throw new Error(
+            `Could not retrieve captions. HTTP ${response.status}`
+        );
+    }
+
+    const data = await response.json();
+
+    const transcript = [];
+
+    for (const event of data.events || []) {
+
+        if (!event.segs) continue;
+
+        const text = event.segs
+            .map(segment => segment.utf8 || "")
+            .join("")
+            .trim();
+
+        if (!text) continue;
+
+        transcript.push({
+            text: text,
+            start: (event.tStartMs || 0) / 1000,
+            duration: (event.dDurationMs || 0) / 1000
+        });
+    }
+
+    if (!transcript.length) {
+        throw new Error(
+            "YouTube returned no usable transcript segments."
+        );
+    }
+
+    return transcript;
+}
 
 function addMessage(role, message, sources = []) {
 
@@ -96,7 +179,6 @@ function addMessage(role, message, sources = []) {
     content.textContent = message;
 
     messageDiv.append(label, content);
-
 
     if (sources.length > 0) {
 
@@ -129,9 +211,9 @@ function addMessage(role, message, sources = []) {
 }
 
 
-// ------------------------------
+// ----------------------------------
 // API request helper
-// ------------------------------
+// ----------------------------------
 
 async function apiRequest(endpoint, payload) {
 
@@ -159,9 +241,9 @@ async function apiRequest(endpoint, payload) {
 }
 
 
-// ------------------------------
+// ----------------------------------
 // Load current YouTube video
-// ------------------------------
+// ----------------------------------
 
 loadButton.addEventListener("click", async () => {
 
@@ -169,34 +251,46 @@ loadButton.addEventListener("click", async () => {
 
         loadButton.disabled = true;
 
-        setStatus("Extracting transcript...");
+        setStatus("Detecting current YouTube video...");
 
         const [tab] = await chrome.tabs.query({
             active: true,
             currentWindow: true
         });
 
-        if (!tab?.url) {
+        if (!tab?.id || !tab?.url) {
             throw new Error("Unable to detect current tab.");
         }
 
         const video = getVideoDetails(tab.url);
 
+        setStatus("Extracting transcript from YouTube...");
+
+        // Extract captions inside Chrome
+        const transcript = await extractTranscript(tab.id);
+
+        setStatus(
+            `Extracted ${transcript.length} transcript segments. Sending to backend...`
+        );
+
+        // Send transcript to Render
         const result = await apiRequest(
             "/ingest",
             {
-                url: video.url
+                video_id: video.videoId,
+                transcript: transcript
             }
         );
 
         activeVideoId = result.video_id;
 
         await chrome.storage.local.set({
-            activeVideoId,
+            activeVideoId: activeVideoId,
             videoUrl: video.url
         });
 
-        videoTitle.textContent = tab.title || "YouTube Video";
+        videoTitle.textContent =
+            tab.title || "YouTube Video";
 
         videoIdElement.textContent =
             `Video ID: ${activeVideoId}`;
@@ -208,10 +302,12 @@ loadButton.addEventListener("click", async () => {
 
         addMessage(
             "AI",
-            "Your video has been indexed. Ask me anything about it!"
+            "Your video has been indexed successfully. Ask me anything about it!"
         );
 
     } catch (error) {
+
+        console.error("Video ingestion error:", error);
 
         setStatus(error.message, "error");
 
@@ -222,9 +318,9 @@ loadButton.addEventListener("click", async () => {
 });
 
 
-// ------------------------------
+// ----------------------------------
 // Ask AI
-// ------------------------------
+// ----------------------------------
 
 async function askAI(question) {
 
@@ -257,9 +353,9 @@ async function askAI(question) {
 }
 
 
-// ------------------------------
+// ----------------------------------
 // Chat form
-// ------------------------------
+// ----------------------------------
 
 document
     .getElementById("chatForm")
@@ -287,6 +383,8 @@ document
 
         } catch (error) {
 
+            console.error("Chat error:", error);
+
             setStatus(error.message, "error");
 
         } finally {
@@ -296,9 +394,9 @@ document
     });
 
 
-// ------------------------------
+// ----------------------------------
 // Clear chat
-// ------------------------------
+// ----------------------------------
 
 document
     .getElementById("clearChat")
@@ -313,9 +411,9 @@ document
     });
 
 
-// ------------------------------
+// ----------------------------------
 // Restore selected video
-// ------------------------------
+// ----------------------------------
 
 async function initialize() {
 
@@ -331,10 +429,15 @@ async function initialize() {
         videoIdElement.textContent =
             `Video ID: ${activeVideoId}`;
 
-        videoTitle.textContent = "Previously loaded video";
+        videoTitle.textContent =
+            "Previously loaded video";
 
-        setStatus("Previous video restored", "success");
+        setStatus(
+            "Previous video restored",
+            "success"
+        );
     }
 }
+
 
 initialize();
