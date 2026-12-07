@@ -14,6 +14,22 @@ const questionInput = document.getElementById("question");
 
 let activeVideoId = null;
 
+function getExtensionApi() {
+    const api = globalThis.chrome?.runtime?.id
+        ? globalThis.chrome
+        : globalThis.browser?.runtime?.id
+            ? globalThis.browser
+            : null;
+
+    if (!api) {
+        throw new Error(
+            "Extension APIs are unavailable. Open this UI from the installed browser extension popup, not from Render or a regular web page."
+        );
+    }
+
+    return api;
+}
+
 
 function setStatus(message, type = "") {
     statusElement.textContent = message;
@@ -57,98 +73,6 @@ function getVideoDetails(url) {
         videoId: id,
         url: parsedUrl.href
     };
-}
-
-async function getCaptionTrackUrl(tabId) {
-
-    const results = await chrome.scripting.executeScript({
-        target: {
-            tabId: tabId
-        },
-        world: "MAIN",
-        func: () => {
-
-            const player =
-                window.ytInitialPlayerResponse;
-
-            const tracks =
-                player?.captions
-                    ?.playerCaptionsTracklistRenderer
-                    ?.captionTracks || [];
-
-            if (!tracks.length) {
-                return null;
-            }
-
-            // Prefer English, then Hindi, then first available track
-            const selected =
-                tracks.find(track =>
-                    track.languageCode === "en"
-                ) ||
-                tracks.find(track =>
-                    track.languageCode === "hi"
-                ) ||
-                tracks[0];
-
-            return selected.baseUrl;
-        }
-    });
-
-    return results?.[0]?.result || null;
-}
-
-
-async function extractTranscript(tabId) {
-
-    const captionUrl = await getCaptionTrackUrl(tabId);
-
-    if (!captionUrl) {
-        throw new Error(
-            "No accessible captions found. Refresh the YouTube video and try again."
-        );
-    }
-
-    const url = new URL(captionUrl);
-
-    url.searchParams.set("fmt", "json3");
-
-    const response = await fetch(url.toString());
-
-    if (!response.ok) {
-        throw new Error(
-            `Could not retrieve captions. HTTP ${response.status}`
-        );
-    }
-
-    const data = await response.json();
-
-    const transcript = [];
-
-    for (const event of data.events || []) {
-
-        if (!event.segs) continue;
-
-        const text = event.segs
-            .map(segment => segment.utf8 || "")
-            .join("")
-            .trim();
-
-        if (!text) continue;
-
-        transcript.push({
-            text: text,
-            start: (event.tStartMs || 0) / 1000,
-            duration: (event.dDurationMs || 0) / 1000
-        });
-    }
-
-    if (!transcript.length) {
-        throw new Error(
-            "YouTube returned no usable transcript segments."
-        );
-    }
-
-    return transcript;
 }
 
 function addMessage(role, message, sources = []) {
@@ -215,6 +139,39 @@ function addMessage(role, message, sources = []) {
 // API request helper
 // ----------------------------------
 
+function formatApiDetail(detail) {
+    if (typeof detail === "string") {
+        return detail;
+    }
+
+    if (Array.isArray(detail)) {
+        return detail.map(issue => {
+            if (typeof issue === "string") {
+                return issue;
+            }
+
+            if (!issue || typeof issue !== "object") {
+                return String(issue);
+            }
+
+            const location = Array.isArray(issue.loc)
+                ? issue.loc.join(".")
+                : "";
+            const message = typeof issue.msg === "string"
+                ? issue.msg
+                : JSON.stringify(issue);
+
+            return location ? `${location}: ${message}` : message;
+        }).join("; ");
+    }
+
+    if (detail && typeof detail === "object") {
+        return detail.message || JSON.stringify(detail);
+    }
+
+    return "";
+}
+
 async function apiRequest(endpoint, payload) {
 
     const response = await fetch(
@@ -228,13 +185,23 @@ async function apiRequest(endpoint, payload) {
         }
     );
 
-    const data = await response.json().catch(() => ({}));
+    let data;
 
-    if (!response.ok) {
+    try {
+        data = await response.json();
+    } catch (error) {
+        if (!(error instanceof SyntaxError)) {
+            throw error;
+        }
 
         throw new Error(
-            data.detail || `API error: ${response.status}`
+            `The backend returned an empty or invalid JSON response (HTTP ${response.status}). Check the Render service logs.`
         );
+    }
+
+    if (!response.ok) {
+        const detail = formatApiDetail(data.detail);
+        throw new Error(detail || `API error: ${response.status}`);
     }
 
     return data;
@@ -253,7 +220,8 @@ loadButton.addEventListener("click", async () => {
 
         setStatus("Detecting current YouTube video...");
 
-        const [tab] = await chrome.tabs.query({
+        const api = getExtensionApi();
+        const [tab] = await api.tabs.query({
             active: true,
             currentWindow: true
         });
@@ -264,27 +232,18 @@ loadButton.addEventListener("click", async () => {
 
         const video = getVideoDetails(tab.url);
 
-        setStatus("Extracting transcript from YouTube...");
+        setStatus("Fetching transcript and indexing on Render...");
 
-        // Extract captions inside Chrome
-        const transcript = await extractTranscript(tab.id);
-
-        setStatus(
-            `Extracted ${transcript.length} transcript segments. Sending to backend...`
-        );
-
-        // Send transcript to Render
         const result = await apiRequest(
             "/ingest",
             {
-                video_id: video.videoId,
-                transcript: transcript
+                video_id: video.videoId
             }
         );
 
         activeVideoId = result.video_id;
 
-        await chrome.storage.local.set({
+        await api.storage.local.set({
             activeVideoId: activeVideoId,
             videoUrl: video.url
         });
@@ -326,7 +285,8 @@ async function askAI(question) {
 
     if (!activeVideoId) {
 
-        const saved = await chrome.storage.local.get([
+        const api = getExtensionApi();
+        const saved = await api.storage.local.get([
             "activeVideoId"
         ]);
 
@@ -417,25 +377,31 @@ document
 
 async function initialize() {
 
-    const saved = await chrome.storage.local.get([
-        "activeVideoId",
-        "videoUrl"
-    ]);
+    try {
+        const api = getExtensionApi();
+        const saved = await api.storage.local.get([
+            "activeVideoId",
+            "videoUrl"
+        ]);
 
-    activeVideoId = saved.activeVideoId || null;
+        activeVideoId = saved.activeVideoId || null;
 
-    if (activeVideoId) {
+        if (activeVideoId) {
 
-        videoIdElement.textContent =
-            `Video ID: ${activeVideoId}`;
+            videoIdElement.textContent =
+                `Video ID: ${activeVideoId}`;
 
-        videoTitle.textContent =
-            "Previously loaded video";
+            videoTitle.textContent =
+                "Previously loaded video";
 
-        setStatus(
-            "Previous video restored",
-            "success"
-        );
+            setStatus(
+                "Previous video restored",
+                "success"
+            );
+        }
+    } catch (error) {
+        console.error("Extension initialization error:", error);
+        setStatus(error.message, "error");
     }
 }
 

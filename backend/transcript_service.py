@@ -37,10 +37,20 @@ def get_transcript(video_id: str):
 
     api = YouTubeTranscriptApi()
 
-    fetched_transcript = api.fetch(
-        video_id,
-        languages=["en", "hi"]
+    transcripts = list(api.list(video_id))
+
+    if not transcripts:
+        raise ValueError("No transcript available")
+
+    selected = next(
+        (transcript for transcript in transcripts if transcript.language_code == "en"),
+        None
+    ) or next(
+        (transcript for transcript in transcripts if transcript.language_code == "hi"),
+        transcripts[0]
     )
+
+    fetched_transcript = selected.fetch()
 
     transcript = []
 
