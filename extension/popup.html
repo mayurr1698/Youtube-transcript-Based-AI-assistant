@@ -1,0 +1,111 @@
+
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+
+    <meta name="viewport"
+          content="width=device-width, initial-scale=1.0">
+
+    <title>YouTube AI Chat</title>
+
+    <link rel="stylesheet" href="popup.css">
+</head>
+
+<body>
+
+    <div class="app">
+
+        <header class="header">
+            <div>
+                <h2>YouTube AI Chat</h2>
+                <p>Powered by OpenAI RAG</p>
+            </div>
+
+            <span class="status-dot"></span>
+        </header>
+
+
+        <section class="video-section">
+
+            <div class="section-heading">
+                <h3>Current Video</h3>
+            </div>
+
+            <div class="video-info">
+                <p id="videoTitle">
+                    No video selected
+                </p>
+
+                <p id="videoId">
+                    Open a YouTube video to get started
+                </p>
+            </div>
+
+            <button id="loadVideo" class="primary-btn">
+                Load Current Video
+            </button>
+
+            <div id="status" class="status">
+                Ready
+            </div>
+
+        </section>
+
+
+        <section class="chat-section">
+
+            <div class="chat-heading">
+                <h3>Ask AI</h3>
+                <button id="clearChat" class="clear-btn">
+                    Clear
+                </button>
+            </div>
+
+            <div id="chat" class="chat-container">
+
+                <div class="welcome-message">
+                    <h4>Hi there!</h4>
+
+                    <p>
+                        Load a YouTube video and ask me
+                        anything about its content.
+                    </p>
+                </div>
+
+            </div>
+
+
+            <form id="chatForm" class="chat-form">
+
+                <textarea
+                    id="question"
+                    placeholder="Ask something about this video..."
+                    rows="2"
+                    required
+                ></textarea>
+
+                <button
+                    type="submit"
+                    id="sendQuestion"
+                    class="send-btn"
+                >
+                    Send
+                </button>
+
+            </form>
+
+        </section>
+
+        <footer>
+            <span>Local RAG Backend</span>
+            <span>OpenAI + FAISS</span>
+        </footer>
+
+    </div>
+
+    <script src="popup.js"></script>
+
+</body>
+</html>
