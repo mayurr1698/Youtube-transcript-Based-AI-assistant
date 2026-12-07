@@ -37,24 +37,33 @@ def health():
 
 @app.post("/transcript")
 def fetch_transcript(request: TranscriptRequest):
-    if not os.getenv("YOUTUBE_TRANSCRIPT_PROXY_URL"):
-        raise HTTPException(
-            status_code=503,
-            detail="Configure YOUTUBE_TRANSCRIPT_PROXY_URL in Render to enable server transcript fallback."
-        )
 
     try:
-        return {
-            "video_id": request.video_id,
-            "transcript": get_transcript(request.video_id)
-        }
 
-    except Exception as error:
-        raise HTTPException(
-            status_code=502,
-            detail=f"Proxy transcript retrieval failed ({type(error).__name__}). Check the Render logs and proxy configuration."
+        transcript = get_transcript(
+            request.video_id
         )
 
+        return {
+            "success": True,
+            "video_id": request.video_id,
+            "transcript": transcript,
+            "transcript_segments": len(transcript)
+        }
+
+    except ValueError as error:
+
+        raise HTTPException(
+            status_code=400,
+            detail=str(error)
+        )
+
+    except Exception as error:
+
+        raise HTTPException(
+            status_code=502,
+            detail=f"Transcript retrieval failed: {str(error)}"
+        )
 
 @app.post("/ingest")
 def ingest_video(request: IngestRequest):

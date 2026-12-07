@@ -201,18 +201,24 @@ async function extractTranscript(tabId) {
                 return NaN;
             };
             const panelTranscript = Array.from(
-                document.querySelectorAll("ytd-transcript-segment-renderer")
+                document.querySelectorAll(
+                    "ytd-transcript-segment-renderer, transcript-segment-view-model"
+                )
             ).map(segment => {
                 const lines = (segment.innerText || "")
                     .split(/\n+/)
                     .map(line => line.trim())
                     .filter(Boolean);
                 const timestamp =
-                    segment.querySelector(".segment-timestamp")?.textContent?.trim() ||
+                    segment.querySelector(
+                        ".segment-timestamp, .ytwTranscriptSegmentViewModelTimestamp"
+                    )?.textContent?.trim() ||
                     lines[0] ||
                     "";
                 const text =
-                    segment.querySelector(".segment-text")?.textContent?.trim() ||
+                    segment.querySelector(
+                        ".segment-text, span.ytAttributedStringHost"
+                    )?.textContent?.trim() ||
                     lines.filter(line => line !== timestamp).join(" ").trim();
 
                 return {

@@ -43,6 +43,7 @@ def format_time(seconds: float):
     return f"{minutes:02d}:{secs:02d}"
 
 # 3. Convert transcript into timestamped documents
+
 def create_documents(transcript):
 
     documents = []
@@ -59,14 +60,22 @@ def create_documents(transcript):
         if not text.strip():
             continue
 
-        start = segment["start"]
-        end = start + segment["duration"]
+        start = segment.get("start")
+        duration = segment.get("duration")
 
-        if chunk_start is None:
+        # TranscriptFox text has no segment timestamps.
+        end = (
+            start + duration
+            if start is not None and duration is not None
+            else None
+        )
+
+        if not current_segments:
             chunk_start = start
 
         current_segments.append(text)
         current_length += len(text) + 1
+
         chunk_end = end
 
         if current_length >= 1000:
@@ -77,8 +86,16 @@ def create_documents(transcript):
                     metadata={
                         "start": chunk_start,
                         "end": chunk_end,
-                        "start_time": format_time(chunk_start),
-                        "end_time": format_time(chunk_end)
+                        "start_time": (
+                            format_time(chunk_start)
+                            if chunk_start is not None
+                            else "N/A"
+                        ),
+                        "end_time": (
+                            format_time(chunk_end)
+                            if chunk_end is not None
+                            else "N/A"
+                        )
                     }
                 )
             )
@@ -97,8 +114,16 @@ def create_documents(transcript):
                 metadata={
                     "start": chunk_start,
                     "end": chunk_end,
-                    "start_time": format_time(chunk_start),
-                    "end_time": format_time(chunk_end)
+                    "start_time": (
+                        format_time(chunk_start)
+                        if chunk_start is not None
+                        else "N/A"
+                    ),
+                    "end_time": (
+                        format_time(chunk_end)
+                        if chunk_end is not None
+                        else "N/A"
+                    )
                 }
             )
         )
