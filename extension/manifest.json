@@ -6,10 +6,13 @@
   "description": "Chat with YouTube videos using OpenAI and RAG",
   "permissions": [
     "activeTab",
-    "storage"
+    "storage",
+    "scripting"
   ],
   "host_permissions": [
-    "https://youtube-transcript-assitant.onrender.com/*"
+    "https://youtube-transcript-assitant.onrender.com/*",
+    "https://www.youtube.com/*",
+    "https://youtube.com/*"
   ],
   "action": {
     "default_popup": "popup.html",

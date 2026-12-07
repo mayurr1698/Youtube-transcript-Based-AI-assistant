@@ -1,6 +1,4 @@
 
-from typing import Optional
-
 from pydantic import BaseModel, Field
 
 class TranscriptSegment(BaseModel):
@@ -10,7 +8,7 @@ class TranscriptSegment(BaseModel):
 
 class IngestRequest(BaseModel):
     video_id: str = Field(pattern=r"^[A-Za-z0-9_-]{11}$")
-    transcript: Optional[list[TranscriptSegment]] = None
+    transcript: list[TranscriptSegment] = Field(min_length=1)
 
 
 class ChatRequest(BaseModel):

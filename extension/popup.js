@@ -75,6 +75,126 @@ function getVideoDetails(url) {
     };
 }
 
+async function extractTranscript(tabId) {
+    const api = getExtensionApi();
+
+    if (!api.scripting?.executeScript) {
+        throw new Error(
+            "This browser does not provide the scripting API required to read captions. Use a supported Manifest V3 browser and reload the extension."
+        );
+    }
+
+    const results = await api.scripting.executeScript({
+        target: { tabId },
+        world: "MAIN",
+        func: async () => {
+            const tracks =
+                window.ytInitialPlayerResponse
+                    ?.captions
+                    ?.playerCaptionsTracklistRenderer
+                    ?.captionTracks || [];
+
+            if (!tracks.length) {
+                return { error: "No accessible captions found for this video." };
+            }
+
+            const selected =
+                tracks.find(track => track.languageCode === "en") ||
+                tracks.find(track => track.languageCode === "hi") ||
+                tracks[0];
+            const transcript = [];
+            const jsonUrl = new URL(selected.baseUrl);
+            jsonUrl.searchParams.set("fmt", "json3");
+
+            const jsonResponse = await fetch(jsonUrl.toString(), {
+                credentials: "include"
+            });
+
+            if (jsonResponse.ok) {
+                try {
+                    const data = await jsonResponse.json();
+
+                    for (const event of data.events || []) {
+                        if (!event.segs) continue;
+
+                        const text = event.segs
+                            .map(segment => segment.utf8 || "")
+                            .join("")
+                            .trim();
+
+                        if (!text) continue;
+
+                        transcript.push({
+                            text,
+                            start: (event.tStartMs || 0) / 1000,
+                            duration: (event.dDurationMs || 0) / 1000
+                        });
+                    }
+                } catch (error) {
+                    if (!(error instanceof SyntaxError)) {
+                        throw error;
+                    }
+                }
+            }
+
+            if (!transcript.length) {
+                const srv3Url = new URL(selected.baseUrl);
+                srv3Url.searchParams.set("fmt", "srv3");
+
+                const srv3Response = await fetch(srv3Url.toString(), {
+                    credentials: "include"
+                });
+
+                if (!srv3Response.ok) {
+                    return {
+                        error: `Could not retrieve captions. HTTP ${srv3Response.status}`
+                    };
+                }
+
+                const xml = await srv3Response.text();
+                const xmlDocument = new DOMParser().parseFromString(
+                    xml,
+                    "application/xml"
+                );
+
+                for (const node of xmlDocument.querySelectorAll("text, p")) {
+                    const legacy = node.localName === "text";
+                    const startValue = node.getAttribute(legacy ? "start" : "t");
+                    const durationValue = node.getAttribute(legacy ? "dur" : "d");
+                    const text = node.textContent.trim();
+
+                    if (!startValue || !durationValue || !text) continue;
+
+                    const start = Number(startValue);
+                    const duration = Number(durationValue);
+
+                    if (!Number.isFinite(start) || !Number.isFinite(duration)) {
+                        continue;
+                    }
+
+                    transcript.push({
+                        text,
+                        start: legacy ? start : start / 1000,
+                        duration: legacy ? duration : duration / 1000
+                    });
+                }
+            }
+
+            return transcript.length
+                ? { transcript }
+                : { error: "YouTube returned no usable captions for this video." };
+        }
+    });
+
+    const result = results?.[0]?.result;
+
+    if (!result || !Array.isArray(result.transcript)) {
+        throw new Error(result?.error || "Could not read captions from YouTube.");
+    }
+
+    return result.transcript;
+}
+
 function addMessage(role, message, sources = []) {
 
     const welcome = chatContainer.querySelector(
@@ -232,12 +352,17 @@ loadButton.addEventListener("click", async () => {
 
         const video = getVideoDetails(tab.url);
 
-        setStatus("Fetching transcript and indexing on Render...");
+        setStatus("Extracting captions from YouTube...");
+
+        const transcript = await extractTranscript(tab.id);
+
+        setStatus("Sending transcript to Render for indexing...");
 
         const result = await apiRequest(
             "/ingest",
             {
-                video_id: video.videoId
+                video_id: video.videoId,
+                transcript
             }
         );
 

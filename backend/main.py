@@ -8,7 +8,6 @@ from backend.rag_service import (
     create_vector_store,
     ask_question
 )
-from backend.transcript_service import get_transcript
 
 app = FastAPI(
     title="YouTube RAG API",
@@ -37,14 +36,10 @@ def health():
 @app.post("/ingest")
 def ingest_video(request: IngestRequest):
     try:
-        transcript = (
-            [
-                segment.model_dump()
-                for segment in request.transcript
-            ]
-            if request.transcript is not None
-            else get_transcript(request.video_id)
-        )
+        transcript = [
+            segment.model_dump()
+            for segment in request.transcript
+        ]
 
         chunk_count = create_vector_store(
             request.video_id,
