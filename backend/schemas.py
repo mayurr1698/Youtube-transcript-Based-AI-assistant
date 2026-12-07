@@ -10,6 +10,9 @@ class IngestRequest(BaseModel):
     video_id: str = Field(pattern=r"^[A-Za-z0-9_-]{11}$")
     transcript: list[TranscriptSegment] = Field(min_length=1)
 
+class TranscriptRequest(BaseModel):
+    video_id: str = Field(pattern=r"^[A-Za-z0-9_-]{11}$")
+
 
 class ChatRequest(BaseModel):
     video_id: str = Field(pattern=r"^[A-Za-z0-9_-]{11}$")

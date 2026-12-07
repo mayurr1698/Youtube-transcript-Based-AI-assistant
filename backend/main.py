@@ -1,13 +1,16 @@
 
+import os
+
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 
-from backend.schemas import IngestRequest, ChatRequest
+from backend.schemas import IngestRequest, TranscriptRequest, ChatRequest
 
 from backend.rag_service import (
     create_vector_store,
     ask_question
 )
+from backend.transcript_service import get_transcript
 
 app = FastAPI(
     title="YouTube RAG API",
@@ -31,6 +34,26 @@ def home():
 @app.get("/health")
 def health():
     return {"status": "healthy"}
+
+@app.post("/transcript")
+def fetch_transcript(request: TranscriptRequest):
+    if not os.getenv("YOUTUBE_TRANSCRIPT_PROXY_URL"):
+        raise HTTPException(
+            status_code=503,
+            detail="Configure YOUTUBE_TRANSCRIPT_PROXY_URL in Render to enable server transcript fallback."
+        )
+
+    try:
+        return {
+            "video_id": request.video_id,
+            "transcript": get_transcript(request.video_id)
+        }
+
+    except Exception as error:
+        raise HTTPException(
+            status_code=502,
+            detail=f"Proxy transcript retrieval failed ({type(error).__name__}). Check the Render logs and proxy configuration."
+        )
 
 
 @app.post("/ingest")

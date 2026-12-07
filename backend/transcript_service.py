@@ -1,6 +1,9 @@
 
-from youtube_transcript_api import YouTubeTranscriptApi
+import os
 from urllib.parse import urlparse, parse_qs
+
+from youtube_transcript_api import YouTubeTranscriptApi
+from youtube_transcript_api.proxies import GenericProxyConfig
 
 
 def extract_video_id(url: str) -> str:
@@ -35,7 +38,13 @@ def extract_video_id(url: str) -> str:
 
 def get_transcript(video_id: str):
 
-    api = YouTubeTranscriptApi()
+    proxy_url = os.getenv("YOUTUBE_TRANSCRIPT_PROXY_URL")
+    proxy_config = (
+        GenericProxyConfig(http_url=proxy_url, https_url=proxy_url)
+        if proxy_url
+        else None
+    )
+    api = YouTubeTranscriptApi(proxy_config=proxy_config)
 
     transcripts = list(api.list(video_id))
 
