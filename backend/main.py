@@ -23,7 +23,9 @@ app = FastAPI(
 # Development CORS configuration
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=[
+        "chrome-extension://fmfblcpeppflagjdhjeiofannfaifbmj"
+    ],
     allow_methods=["GET", "POST"],
     allow_headers=["Content-Type", "Authorization"]
 )
